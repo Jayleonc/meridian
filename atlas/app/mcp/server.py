@@ -2,7 +2,7 @@
 
 import json
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from app.services.annotation_service import (
     batch_annotate as _batch_annotate,
@@ -22,7 +22,7 @@ from app.services.schema_service import (
 from app.services.service_discovery import get_service_detail, get_services
 from app.utils.audit import audited
 
-mcp = FastMCP("atlas")
+mcp = MCPServer("atlas")
 
 
 # ── 数据库元数据工具 ──────────────────────────

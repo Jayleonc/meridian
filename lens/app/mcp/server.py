@@ -9,14 +9,14 @@
 
 import json
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from app.schemas.query import FilterCondition, QueryDSL, TimeRange
 from app.services.entity_service import get_entity_definition, list_entity_definitions
 from app.services.query_service import execute_dsl_query, validate_dsl_query
 from app.utils.audit import audited
 
-mcp = FastMCP("lens")
+mcp = MCPServer("lens")
 
 
 @mcp.tool()

@@ -17,7 +17,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.server.sse import SseServerTransport
 from pydantic import ValidationError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
@@ -58,12 +58,12 @@ _registry = load_tool_registry()
 _gateway = ToolGateway(_registry)
 _dynamic_tools_registered: list[str] = []
 
-mcp = FastMCP("nexus")
+mcp = MCPServer("nexus")
 sse_transport = SseServerTransport("/mcp/messages/")
 # 开启无状态 StreamableHTTP 模式：每次请求独立处理，不在进程内存中维护 Mcp-Session-Id，
 # 避免空闲会话长期驻留内存，同时天然支持多 worker / 多实例水平扩展。
 session_manager = StreamableHTTPSessionManager(
-    app=mcp._mcp_server,
+    app=mcp._lowlevel_server,
     json_response=True,
     stateless=True,
 )
@@ -1122,7 +1122,7 @@ def create_app() -> FastAPI:
 
     @mcp_router.get("/sse")
     async def handle_sse(request: Request):
-        server = mcp._mcp_server
+        server = mcp._lowlevel_server
         async with sse_transport.connect_sse(
             request.scope,
             request.receive,

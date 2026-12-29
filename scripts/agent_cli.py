@@ -19,7 +19,12 @@ from typing import Any
 
 
 DEFAULT_NEXUS_URL = "http://127.0.0.1:3000"
-PROTOCOL_VERSION = "2025-04-28"
+# MCP 2026-07-28 无状态协议：不再有 initialize 握手 / Mcp-Session-Id，
+# 协议版本、客户端能力、客户端信息随每个请求放在 params._meta 中。
+PROTOCOL_VERSION = "2026-07-28"
+META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"  # 必填
+META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"  # 必填
+META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo"  # 建议
 
 
 class CliError(RuntimeError):
@@ -36,26 +41,19 @@ class NexusMCPClient:
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
         self.endpoint = f"{self.base_url}/mcp/stream/"
-        self.session_id: str | None = None
         self._next_id = 1
 
+    def _build_meta(self) -> dict[str, Any]:
+        return {
+            META_PROTOCOL_VERSION: PROTOCOL_VERSION,
+            META_CLIENT_CAPABILITIES: {},
+            META_CLIENT_INFO: {"name": "meridian-agent-cli", "version": "0.2.0"},
+        }
+
     def initialize(self) -> None:
-        result, headers = self._rpc(
-            "initialize",
-            {
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": {},
-                "clientInfo": {"name": "meridian-agent-cli", "version": "0.1.0"},
-            },
-            include_session=False,
-        )
-        session_id = headers.get("mcp-session-id")
-        if not session_id:
-            raise CliError("Nexus did not return mcp-session-id")
-        self.session_id = session_id
-        self._notify("notifications/initialized", {})
-        server_info = result.get("serverInfo", {})
-        print(f"Connected to Nexus MCP: {server_info.get('name', 'unknown')}")
+        """无状态协议无需握手；仅用一次 tools/list 探活并校验协议版本。"""
+        tools = self.list_tools()
+        print(f"Connected to Nexus MCP (stateless {PROTOCOL_VERSION}), {len(tools)} tools")
 
     def list_tools(self) -> list[dict[str, Any]]:
         result, _headers = self._rpc("tools/list", {})
@@ -87,16 +85,13 @@ class NexusMCPClient:
         except urllib.error.URLError as exc:
             raise CliError(f"GET {url} failed: {exc}") from exc
 
-    def _notify(self, method: str, params: dict[str, Any]) -> None:
-        self._post_json({"jsonrpc": "2.0", "method": method, "params": params})
-
     def _rpc(
         self,
         method: str,
         params: dict[str, Any],
-        *,
-        include_session: bool = True,
     ) -> tuple[dict[str, Any], Any]:
+        # 每个请求自描述：把协议版本/能力/客户端信息注入 params._meta
+        params = {**params, "_meta": self._build_meta()}
         payload = {
             "jsonrpc": "2.0",
             "id": self._next_id,
@@ -104,7 +99,10 @@ class NexusMCPClient:
             "params": params,
         }
         self._next_id += 1
-        data, headers = self._post_json(payload, include_session=include_session)
+        extra_headers = {"Mcp-Method": method}
+        if method == "tools/call" and "name" in params:
+            extra_headers["Mcp-Name"] = str(params["name"])
+        data, headers = self._post_json(payload, extra_headers=extra_headers)
         if "error" in data:
             raise CliError(json.dumps(data["error"], ensure_ascii=False))
         return data.get("result", {}), headers
@@ -113,16 +111,13 @@ class NexusMCPClient:
         self,
         payload: dict[str, Any],
         *,
-        include_session: bool = True,
+        extra_headers: dict[str, str] | None = None,
     ) -> tuple[dict[str, Any], Any]:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
+            **(extra_headers or {}),
         }
-        if include_session:
-            if not self.session_id:
-                raise CliError("MCP session is not initialized")
-            headers["mcp-session-id"] = self.session_id
 
         body = json.dumps(payload).encode("utf-8")
         request = urllib.request.Request(

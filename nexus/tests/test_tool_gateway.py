@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from src.tool_gateway import ToolGateway, _format_path
 
@@ -50,7 +50,7 @@ def _test_registry() -> dict:
 class ToolGatewayTest(unittest.IsolatedAsyncioTestCase):
     def test_register_dynamic_tools_uses_manifest_schema_and_skips_pending(self) -> None:
         gateway = ToolGateway(_test_registry(), audit_log_path=None)
-        mcp = FastMCP("test")
+        mcp = MCPServer("test")
 
         registered = gateway.register_dynamic_tools(mcp)
 
@@ -104,7 +104,7 @@ class ToolGatewayTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_dynamic_mcp_handler_executes_pipeline(self) -> None:
         gateway = ToolGateway(_test_registry(), audit_log_path=None)
-        mcp = FastMCP("test")
+        mcp = MCPServer("test")
         gateway.register_dynamic_tools(mcp)
 
         async def fake_adapter(_manifest, args):
@@ -112,10 +112,12 @@ class ToolGatewayTest(unittest.IsolatedAsyncioTestCase):
 
         gateway._execute_adapter = fake_adapter
 
-        result = await mcp._tool_manager.call_tool(
+        # MCP SDK v2：使用公开 API call_tool，返回 CallToolResult
+        call_result = await mcp.call_tool(
             "atlas.health.v1",
             {"name": "svc", "verbose": True},
         )
+        result = call_result.content[0].text
 
         self.assertIn('"ok": true', result)
         self.assertIn('"name": "svc"', result)

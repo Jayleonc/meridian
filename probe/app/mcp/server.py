@@ -10,11 +10,11 @@ MCP Server 定义
 
 import json
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from app.services import log_service
 
-mcp = FastMCP("probe")
+mcp = MCPServer("probe")
 
 
 def _with_token_stats(json_str: str) -> str:

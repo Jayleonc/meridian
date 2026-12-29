@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 import httpx
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 
 DEFAULT_CALLER_SCOPES = {
@@ -64,7 +64,7 @@ class ToolGateway:
             if _is_approved_mcp_tool(manifest)
         ]
 
-    def register_dynamic_tools(self, mcp: FastMCP) -> list[str]:
+    def register_dynamic_tools(self, mcp: MCPServer) -> list[str]:
         registered: list[str] = []
         for name in self.dynamic_tool_names():
             if mcp._tool_manager.get_tool(name):

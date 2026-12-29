@@ -25,7 +25,7 @@ sse_transport = SseServerTransport("/mcp/messages/")
 @router.get("/sse")
 async def handle_sse(request: Request):
     """SSE 连接端点"""
-    server = mcp._mcp_server
+    server = mcp._lowlevel_server
 
     async with sse_transport.connect_sse(
         request.scope, request.receive, request._send
@@ -46,7 +46,7 @@ messages_app = sse_transport.handle_post_message
 # 开启 stateless=True：每次请求独立处理，不在进程内存中保存 Mcp-Session-Id，
 # 避免空闲会话堆积并支持多 worker / 多实例部署。
 session_manager = StreamableHTTPSessionManager(
-    app=mcp._mcp_server,
+    app=mcp._lowlevel_server,
     json_response=True,
     stateless=True,
 )

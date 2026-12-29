@@ -11,7 +11,7 @@ async def _run() -> None:
     await init_pool()
     await pg_adapter.init_pool()
     try:
-        await mcp.run_async()
+        await mcp.run_stdio_async()
     finally:
         await pg_adapter.close_pool()
         await close_pool()
