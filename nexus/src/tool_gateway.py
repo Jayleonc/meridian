@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import inspect
 import json
 import os
@@ -30,6 +31,7 @@ DEFAULT_AUDIT_LOG_PATH = (
     if os.getenv("NEXUS_AUDIT_LOG_PATH")
     else Path(__file__).resolve().parents[2] / ".meridian" / "logs" / "nexus-tool-audit.jsonl"
 )
+DEFAULT_AUDIT_MAX_RECORDS = max(1, int(os.getenv("NEXUS_AUDIT_MAX_RECORDS", "1000")))
 SECRET_PATTERNS = [
     re.compile(r"(?i)(token|secret|password|passwd|api[_-]?key)=([^&\\s]+)"),
     re.compile(r"\\b1[3-9]\\d{9}\\b"),
@@ -42,10 +44,13 @@ class ToolGateway:
         registry: dict[str, dict[str, Any]],
         *,
         audit_log_path: Path | None = DEFAULT_AUDIT_LOG_PATH,
+        max_audit_records: int = DEFAULT_AUDIT_MAX_RECORDS,
     ) -> None:
         self.registry = registry
         self.audit_log_path = audit_log_path
-        self.audit_records: list[dict[str, Any]] = []
+        # 使用有界队列缓存最近审计记录，防止服务长期运行时内存无限增长；
+        # 全量审计日志已通过 _append_audit_record 持久化到 JSONL 文件。
+        self.audit_records: deque[dict[str, Any]] = deque(maxlen=max(1, max_audit_records))
         self.manifests = {
             tool["name"]: {**tool, "service": service["name"], "base_url": service["base_url"]}
             for service in registry.values()

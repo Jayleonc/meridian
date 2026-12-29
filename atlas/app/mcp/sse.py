@@ -42,16 +42,26 @@ async def handle_sse(request: Request):
 # POST 消息处理器，挂载到 /mcp/messages/
 messages_app = sse_transport.handle_post_message
 
-# ---- StreamableHTTP 传输（备用）----
+# ---- StreamableHTTP 传输（无状态模式）----
+# 开启 stateless=True：每次请求独立处理，不在进程内存中保存 Mcp-Session-Id，
+# 避免空闲会话堆积并支持多 worker / 多实例部署。
 session_manager = StreamableHTTPSessionManager(
     app=mcp._mcp_server,
     json_response=True,
+    stateless=True,
 )
 
 
-@router.api_route("/stream", methods=["GET", "POST", "DELETE"])
-async def handle_streamable_http(request: Request):
-    """StreamableHTTP 端点（备用）"""
-    await session_manager.handle_request(
-        request.scope, request.receive, request._send
-    )
+class StreamableHTTPApp:
+    """将 StreamableHTTPSessionManager 包装为独立 ASGI 应用。
+
+    通过 FastAPI 的 app.mount 挂载，避免在普通路由中直接调用 request._send 后
+    FastAPI 再次发送响应导致 ASGI 协议冲突。
+    """
+
+    async def __call__(self, scope, receive, send) -> None:
+        await session_manager.handle_request(scope, receive, send)
+
+
+# StreamableHTTP ASGI 应用，挂载到 /mcp/stream
+streamable_http_app = StreamableHTTPApp()

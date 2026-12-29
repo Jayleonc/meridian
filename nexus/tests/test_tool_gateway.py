@@ -122,3 +122,51 @@ class ToolGatewayTest(unittest.IsolatedAsyncioTestCase):
 
     def test_format_path_quotes_path_params(self) -> None:
         self.assertEqual(_format_path("/services/{name}", {"name": "a/b"}), "/services/a%2Fb")
+
+    async def test_audit_records_bounded_by_max_records(self) -> None:
+        """验证内存审计队列受 max_audit_records 上限约束，不会无限增长。"""
+        gateway = ToolGateway(
+            _test_registry(),
+            audit_log_path=None,
+            max_audit_records=3,
+        )
+
+        for idx in range(5):
+            await gateway.execute(
+                "atlas.health.v1",
+                {"name": f"svc-{idx}"},
+                caller_scopes=set(),
+                trace_id=f"trace-{idx}",
+            )
+
+        self.assertEqual(len(gateway.audit_records), 3)
+        self.assertEqual(
+            [item["trace_id"] for item in gateway.audit_records],
+            ["trace-2", "trace-3", "trace-4"],
+        )
+
+    def test_streamable_http_is_stateless(self) -> None:
+        """验证 Nexus StreamableHTTP 启用了无状态模式且无需 Session ID 即可调用。"""
+        from fastapi.testclient import TestClient
+        from src.server import create_app, session_manager
+
+        self.assertTrue(session_manager.stateless)
+        with TestClient(create_app()) as client:
+            resp = client.post(
+                "/mcp/stream/",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "tools/list",
+                    "params": {},
+                },
+                headers={
+                    "Accept": "application/json, text/event-stream",
+                    "Content-Type": "application/json",
+                },
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn("mcp-session-id", {k.lower() for k in resp.headers})
+            body = resp.json()
+            self.assertIn("result", body)
+            self.assertIn("tools", body["result"])

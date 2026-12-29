@@ -60,13 +60,18 @@ _dynamic_tools_registered: list[str] = []
 
 mcp = FastMCP("nexus")
 sse_transport = SseServerTransport("/mcp/messages/")
+# 开启无状态 StreamableHTTP 模式：每次请求独立处理，不在进程内存中维护 Mcp-Session-Id，
+# 避免空闲会话长期驻留内存，同时天然支持多 worker / 多实例水平扩展。
 session_manager = StreamableHTTPSessionManager(
     app=mcp._mcp_server,
     json_response=True,
+    stateless=True,
 )
 
 
 class StreamableHTTPApp:
+    """将 StreamableHTTPSessionManager 包装为独立 ASGI 应用挂载，避免 FastAPI 二次发送响应。"""
+
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         await session_manager.handle_request(scope, receive, send)
 

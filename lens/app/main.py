@@ -16,6 +16,8 @@ from app.api.routes.entities import router as entities_router
 from app.core.config import get_settings
 from app.mcp.sse import messages_app as mcp_sse_messages_app
 from app.mcp.sse import router as mcp_router
+from app.mcp.sse import session_manager as mcp_session_manager
+from app.mcp.sse import streamable_http_app as mcp_streamable_http_app
 
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -103,11 +105,14 @@ async def lifespan(app: FastAPI):
     # 加载 entity definitions
     await _load_entities()
 
-    yield
-
-    # Shutdown
-    await pg_adapter.close_pool()
-    await registry.close_all()
+    # 启动 StreamableHTTP 会话管理器生命周期（初始化内部 task group）
+    try:
+        async with mcp_session_manager.run():
+            yield
+    finally:
+        # Shutdown
+        await pg_adapter.close_pool()
+        await registry.close_all()
 
 
 def create_app() -> FastAPI:
@@ -134,6 +139,7 @@ def create_app() -> FastAPI:
     app.include_router(entities_router, prefix="/api")
     app.include_router(mcp_router, prefix="/mcp")
     app.mount("/mcp/messages/", mcp_sse_messages_app)
+    app.mount("/mcp/stream", mcp_streamable_http_app)
 
     return app
 

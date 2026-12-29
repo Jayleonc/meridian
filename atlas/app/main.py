@@ -19,6 +19,8 @@ from app.api.routes.services import router as services_router
 from app.core.config import get_settings
 from app.mcp.sse import messages_app as mcp_sse_messages_app
 from app.mcp.sse import router as mcp_router
+from app.mcp.sse import session_manager as mcp_session_manager
+from app.mcp.sse import streamable_http_app as mcp_streamable_http_app
 
 logger = logging.getLogger(__name__)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -154,17 +156,20 @@ async def lifespan(app: FastAPI):
         )
         logger.info("定时刷新已启用: 每 %d 小时", cfg.snapshot.refresh_interval_hours)
 
-    yield
-
-    # Shutdown
-    if _refresh_task and not _refresh_task.done():
-        _refresh_task.cancel()
-        try:
-            await _refresh_task
-        except asyncio.CancelledError:
-            pass
-    await pg_adapter.close_pool()
-    await close_pool()
+    # 启动 StreamableHTTP 会话管理器生命周期（初始化内部 task group）
+    try:
+        async with mcp_session_manager.run():
+            yield
+    finally:
+        # Shutdown
+        if _refresh_task and not _refresh_task.done():
+            _refresh_task.cancel()
+            try:
+                await _refresh_task
+            except asyncio.CancelledError:
+                pass
+        await pg_adapter.close_pool()
+        await close_pool()
 
 
 def create_app() -> FastAPI:
@@ -192,6 +197,7 @@ def create_app() -> FastAPI:
     app.include_router(annotations_router, prefix="/api")
     app.include_router(mcp_router, prefix="/mcp")
     app.mount("/mcp/messages/", mcp_sse_messages_app)
+    app.mount("/mcp/stream", mcp_streamable_http_app)
 
     return app
 
